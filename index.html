@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Listador de buckets do Internet Archive v1.1</title>
+<style>
+:root{--bg:#fff;--side:#eef1f5;--ink:#18202b;--mute:#5d6876;--line:#d7dce3;--sel:#cce4ff;--ac:#1262b3;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1f24;--side:#252a31;--ink:#e6e9ee;--mute:#9aa4b1;--line:#39404a;--sel:#1f4468;--ac:#6cb2ff;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:flex;font:13px "Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+aside{width:250px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:10px;overflow:auto}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+button,input,textarea,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:5px 8px}
+button{cursor:pointer}
+h1{font-size:15px;margin:0 0 10px}
+.cat{display:block;width:100%;text-align:left;margin-bottom:3px}
+.cat.on{background:var(--sel);border-color:var(--ac)}
+textarea{width:100%;height:70px;margin:6px 0}
+.bk{display:flex;gap:4px;align-items:start;margin:6px 0;overflow-wrap:anywhere}
+.bk span{flex:1}.bk small{display:block;color:var(--mute)}
+.bar{display:flex;gap:6px;flex-wrap:wrap;padding:8px;border-bottom:1px solid var(--line);align-items:center}
+.wrap{flex:1;overflow:auto;user-select:none;outline:none}
+table{width:100%;border-collapse:collapse}
+th,td{padding:4px 10px;text-align:left;white-space:nowrap}
+th{position:sticky;top:0;background:var(--bg);border-bottom:1px solid var(--line);cursor:pointer;font-weight:600}
+tr.sel td{background:var(--sel)}
+footer{padding:5px 10px;border-top:1px solid var(--line);color:var(--mute)}
+#cmp{display:none;padding:8px;border-bottom:1px solid var(--line);max-height:40vh;overflow:auto}
+@media(max-width:650px){body{flex-direction:column}aside{width:100%;max-height:40vh}main{min-height:0}}
+</style>
+</head>
+<body>
+<aside>
+  <h1>Categorias</h1>
+  <div id="cats"></div>
+  <button id="nova">Nova categoria</button>
+  <button id="ren">Renomear</button>
+  <button id="del">Excluir</button>
+  <hr>
+  <textarea id="links" placeholder="Cole os links ou nomes dos buckets, um por linha"></textarea>
+  <button id="add">Adicionar buckets</button>
+  <div id="bks"></div>
+  <hr>
+  <button id="exp">Salvar backup</button>
+  <button id="imp">Restaurar backup</button>
+  <input type="file" id="file" accept=".json" hidden>
+</aside>
+<main>
+  <div class="bar">
+    <button id="atu">Atualizar</button>
+    <input id="busca" placeholder="Pesquisar nome">
+    <select id="ext"></select>
+    <label><input type="checkbox" id="dup"> Só repetidos</label>
+    <select id="exportar">
+      <option value="">Exportar…</option>
+      <option value="copiar">Copiar para a área de transferência</option>
+      <option value="txt">Texto (.txt)</option>
+      <option value="csv">CSV (.csv)</option>
+      <option value="xlsx">Excel / Google Planilhas (.xlsx)</option>
+    </select>
+    <button id="comp">Comparar lista</button>
+  </div>
+  <div id="cmp">
+    Cole os nomes de arquivos (com extensão) para ver o que falta nesta categoria.
+    <textarea id="lista"></textarea>
+    <button id="checar">Verificar</button>
+    <pre id="res"></pre>
+  </div>
+  <div class="wrap" id="wrap" tabindex="0"><table><thead><tr id="head"></tr></thead><tbody id="corpo"></tbody></table></div>
+  <footer id="status"></footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const CHAVE='listadorIA';
+let db={cats:[{nome:'PS2',buckets:[]},{nome:'Xbox',buckets:[]}],atual:0};
+try{db=JSON.parse(localStorage.getItem(CHAVE))||db}catch(e){}
+const cache={},erros={};
+try{Object.assign(cache,JSON.parse(localStorage.getItem(CHAVE+'c'))||{})}catch(e){}
+let sel=new Set(),ancora=null,visiveis=[],ordem='nome',dir=1;
+
+function salvar(){
+  try{localStorage.setItem(CHAVE,JSON.stringify(db))}catch(e){alert('Não consegui salvar. Use "Salvar backup".')}
+  try{localStorage.setItem(CHAVE+'c',JSON.stringify(cache))}catch(e){}
+}
+const cat=()=>db.cats[db.atual];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const tam=b=>{const u=['B','KB','MB','GB','TB'];let i=0;while(b>=1024&&i<4){b/=1024;i++}return b.toFixed(i?2:0).replace('.',',')+' '+u[i]};
+const data=t=>t?new Date(t*1000).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'';
+const idDe=s=>{s=s.trim();const m=s.match(/archive\.org\/(?:details|download|metadata)\/([^\/?#\s)\]]+)/);return m?m[1]:(/^[\w.-]+$/.test(s)?s:null)};
+
+function doSistema(f,id){
+  const fim=['.metadata','_files.xml','_meta.xml','_meta.sqlite','_archive.torrent','_reviews.xml'];
+  return f.source!=='original'||f.name==='__ia_thumb.jpg'||fim.some(x=>f.name===id+x);
+}
+async function buscar(id){
+  try{
+    const r=await fetch('https://archive.org/metadata/'+encodeURIComponent(id),{cache:'no-store'});
+    if(!r.ok)throw Error('erro '+r.status);
+    const j=await r.json();
+    if(!j.files)throw Error('bucket não encontrado ou indisponível');
+    cache[id]=j.files.filter(f=>!doSistema(f,id)).map(f=>({n:f.name,s:+f.size||0,d:+f.mtime||0}));
+    delete erros[id];
+  }catch(e){erros[id]=e.message}
+}
+async function atualizar(){
+  $('atu').disabled=true;$('atu').textContent='Atualizando…';
+  const ids=[...cat().buckets];
+  for(let i=0;i<ids.length;i+=4)await Promise.all(ids.slice(i,i+4).map(buscar));
+  $('atu').disabled=false;$('atu').textContent='Atualizar';
+  salvar();tela();
+}
+function todos(){
+  return cat().buckets.flatMap(b=>(cache[b]||[]).map(f=>{
+    const base=f.n.split('/').pop(),p=base.lastIndexOf('.');
+    return{k:b+'/'+f.n,nome:f.n,base,ext:p>0?base.slice(p+1).toLowerCase():'',s:f.s,d:f.d,b}
+  }));
+}
+function tela(){
+  $('cats').innerHTML=db.cats.map((c,i)=>`<button class="cat ${i==db.atual?'on':''}" data-i="${i}">${esc(c.nome)} (${c.buckets.length})</button>`).join('');
+  $('bks').innerHTML=cat().buckets.map((b,i)=>`<div class="bk"><span>${esc(b)}<small>${erros[b]?'Falhou: '+esc(erros[b])+(cache[b]?' (mostrando lista salva)':''):cache[b]?cache[b].length+' arquivos':'ainda não lido'}</small></span><button data-r="${i}" title="Remover">×</button></div>`).join('');
+  const t=todos(),ex=$('ext').value;
+  const exts=[...new Set(t.map(f=>f.ext))].sort();
+  $('ext').innerHTML='<option value="*">Todas as extensões</option>'+exts.map(e=>`<option value="${esc(e)}">${esc(e||'sem extensão')}</option>`).join('');
+  $('ext').value=exts.includes(ex)?ex:'*';
+  const cont={};t.forEach(f=>{const n=f.base.toLowerCase();cont[n]=(cont[n]||0)+1});
+  const q=$('busca').value.toLowerCase();
+  visiveis=t.filter(f=>f.nome.toLowerCase().includes(q)&&($('ext').value=='*'||f.ext==$('ext').value)&&(!$('dup').checked||cont[f.base.toLowerCase()]>1));
+  visiveis.sort((a,b)=>dir*(typeof a[ordem]=='number'?a[ordem]-b[ordem]:a[ordem].localeCompare(b[ordem],'pt-BR',{numeric:true})));
+  $('head').innerHTML=[['nome','Nome'],['ext','Extensão'],['s','Tamanho'],['d','Data de envio'],['b','Bucket']].map(([k,r])=>`<th data-o="${k}">${r}${k==ordem?(dir>0?' ▲':' ▼'):''}</th>`).join('');
+  $('corpo').innerHTML=visiveis.map((f,i)=>`<tr data-i="${i}"><td>${esc(f.nome)}</td><td>${esc(f.ext)}</td><td>${tam(f.s)}</td><td>${data(f.d)}</td><td>${esc(f.b)}</td></tr>`).join('')||'<tr><td colspan="5">Nenhum arquivo. Adicione buckets ou ajuste os filtros.</td></tr>';
+  marcar();
+}
+function marcar(){
+  let n=0,s=0;
+  visiveis.forEach((f,i)=>{const on=sel.has(f.k);$('corpo').children[i].className=on?'sel':'';if(on){n++;s+=f.s}});
+  $('status').textContent=`${visiveis.length} arquivos, ${tam(visiveis.reduce((a,f)=>a+f.s,0))}`+(n?` | ${n} selecionados, ${tam(s)}`:'');
+}
+function linhas(){
+  const marcados=visiveis.filter(f=>sel.has(f.k));
+  return [['Nome','Extensão','Tamanho','Bytes','Data de envio','Bucket'],
+    ...(marcados.length?marcados:visiveis).map(f=>[f.nome,f.ext,tam(f.s),f.s,data(f.d),f.b])];
+}
+const texto=()=>linhas().map(l=>l.join('\t')).join('\n');
+function copiar(){
+  if(!visiveis.length)return alert('Não há arquivos para copiar.');
+  navigator.clipboard.writeText(texto()).then(()=>$('status').textContent='Lista copiada.').catch(()=>alert('O navegador bloqueou a cópia.'));
+}
+function baixar(blob,nome){
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=nome;a.click();
+}
+function planilha(l,nome){
+  const gerar=()=>{
+    const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(l);
+    ws['!cols']=[{wch:60},{wch:10},{wch:12},{wch:14},{wch:18},{wch:50}];
+    XLSX.utils.book_append_sheet(wb,ws,'Arquivos');
+    XLSX.writeFile(wb,nome+'.xlsx');
+  };
+  if(window.XLSX)return gerar();
+  const sc=document.createElement('script');
+  sc.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+  sc.onload=gerar;
+  sc.onerror=()=>alert('Não consegui carregar o gerador de Excel. Verifique a internet ou use CSV.');
+  document.head.appendChild(sc);
+}
+function exportar(tipo){
+  if(tipo=='copiar')return copiar();
+  if(!visiveis.length)return alert('Não há arquivos para exportar.');
+  const nome=cat().nome.replace(/[\\/:*?"<>|]/g,'-');
+  if(tipo=='txt')baixar(new Blob([texto()],{type:'text/plain;charset=utf-8'}),nome+'.txt');
+  if(tipo=='csv'){
+    const cel=v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+    baixar(new Blob(['\ufeff'+linhas().map(l=>l.map(cel).join(';')).join('\r\n')],{type:'text/csv;charset=utf-8'}),nome+'.csv');
+  }
+  if(tipo=='xlsx')planilha(linhas(),nome);
+}
+function trocar(i){db.atual=i;sel.clear();ancora=null;salvar();tela();atualizar()}
+
+$('cats').onclick=e=>{if(e.target.dataset.i)trocar(+e.target.dataset.i)};
+$('nova').onclick=()=>{const n=prompt('Nome da categoria');if(n){db.cats.push({nome:n,buckets:[]});trocar(db.cats.length-1)}};
+$('ren').onclick=()=>{const n=prompt('Novo nome',cat().nome);if(n){cat().nome=n;salvar();tela()}};
+$('del').onclick=()=>{if(db.cats.length>1&&confirm('Excluir a categoria "'+cat().nome+'"?')){db.cats.splice(db.atual,1);trocar(0)}};
+$('add').onclick=()=>{
+  const ruins=[];
+  $('links').value.split('\n').filter(l=>l.trim()).forEach(l=>{const id=idDe(l);if(!id)ruins.push(l);else if(!cat().buckets.includes(id))cat().buckets.push(id)});
+  $('links').value=ruins.join('\n');salvar();tela();atualizar();
+  if(ruins.length)alert('Algumas linhas não são buckets válidos e ficaram na caixa.');
+};
+$('bks').onclick=e=>{const i=e.target.dataset.r;if(i!==undefined&&confirm('Remover este bucket da categoria?')){cat().buckets.splice(i,1);salvar();tela()}};
+$('head').onclick=e=>{const o=e.target.dataset.o;if(o){dir=o==ordem?-dir:1;ordem=o;tela()}};
+$('corpo').onclick=e=>{
+  const tr=e.target.closest('tr[data-i]');if(!tr)return;
+  const i=+tr.dataset.i,k=visiveis[i].k;
+  const a=visiveis.findIndex(f=>f.k===ancora);
+  if(e.shiftKey&&a>=0){
+    if(!e.ctrlKey&&!e.metaKey)sel.clear();
+    for(let x=Math.min(a,i);x<=Math.max(a,i);x++)sel.add(visiveis[x].k);
+  }else{
+    if(e.ctrlKey||e.metaKey)sel.has(k)?sel.delete(k):sel.add(k);
+    else sel=new Set([k]);
+    ancora=k;
+  }
+  marcar();
+};
+$('wrap').onkeydown=e=>{
+  const c=e.ctrlKey||e.metaKey,t=e.key.toLowerCase();
+  if(c&&t=='a'){e.preventDefault();sel=new Set(visiveis.map(f=>f.k));marcar()}
+  if(c&&t=='c'){e.preventDefault();copiar()}
+  if(t=='escape'){sel.clear();marcar()}
+};
+$('busca').oninput=$('ext').onchange=$('dup').onchange=()=>{sel.clear();tela()};
+$('atu').onclick=atualizar;
+$('exportar').onchange=e=>{const t=e.target.value;e.target.value='';if(t)exportar(t)};
+$('comp').onclick=()=>$('cmp').style.display=$('cmp').style.display=='block'?'none':'block';
+$('checar').onclick=()=>{
+  const tem=new Set(todos().map(f=>f.base.toLowerCase()));
+  const l=$('lista').value.split('\n').map(x=>x.trim()).filter(Boolean);
+  const falta=l.filter(x=>!tem.has(x.toLowerCase()));
+  $('res').textContent=`${l.length-falta.length} já estão no Archive, ${falta.length} faltando\n`+falta.join('\n');
+};
+$('exp').onclick=()=>{
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,1)],{type:'application/json'}));
+  a.download='categorias-buckets.json';a.click();
+};
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  try{
+    const j=JSON.parse(await e.target.files[0].text());
+    if(!j.cats?.length||!j.cats.every(c=>typeof c.nome=='string'&&Array.isArray(c.buckets)))throw 0;
+    db={cats:j.cats,atual:0};trocar(0);
+  }catch(x){alert('Arquivo de backup inválido.')}
+  e.target.value='';
+};
+tela();atualizar();
+</script>
+</body>
+</html>
