@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Listador de buckets do Internet Archive v1.3</title>
+<title>Listador de buckets do Internet Archive v1.6</title>
 <style>
 :root{--bg:#fff;--side:#eef1f5;--ink:#18202b;--mute:#5d6876;--line:#d7dce3;--sel:#cce4ff;--ac:#1262b3;color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#1c1f24;--side:#252a31;--ink:#e6e9ee;--mute:#9aa4b1;--line:#39404a;--sel:#1f4468;--ac:#6cb2ff;color-scheme:dark}}
@@ -13,7 +13,11 @@ aside{width:250px;flex:none;background:var(--side);border-right:1px solid var(--
 main{flex:1;display:flex;flex-direction:column;min-width:0}
 button,input,textarea,select{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:5px 8px}
 button{cursor:pointer}
-h1{font-size:15px;margin:0 0 10px}
+h1{font-size:15px;margin:0}
+summary{display:flex;gap:8px;align-items:center;margin:10px 0;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"+";flex:none;width:20px;line-height:18px;text-align:center;border:1px solid var(--line);border-radius:4px;background:var(--bg);font-weight:600}
+details[open]>summary::before{content:"−"}
 .cat{display:block;width:100%;text-align:left;margin-bottom:3px}
 .cat.on{background:var(--sel);border-color:var(--ac)}
 textarea{width:100%;height:70px;margin:6px 0}
@@ -31,12 +35,19 @@ footer{padding:5px 10px;border-top:1px solid var(--line);color:var(--mute)}
 #menu{display:none;position:fixed;z-index:5;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 4px 14px #0005}
 #menu button{display:block;width:100%;border:0;text-align:left;padding:7px 14px}
 #menu button:hover,#menu button:focus{background:var(--sel)}
-body.fixa :is(#ren,#del,#links,#add,.bk button){display:none}
+body.fixa :is(#ren,#del,#links,#add,.bk button,#exportar){display:none}
+body.fixa #menu button:not([data-a=baixar]){display:none}
 </style>
 </head>
 <body>
 <aside>
-  <h1>Categorias</h1>
+  <details id="secSite" open><summary><h1 id="titFixas">Listas do site</h1></summary>
+  <div id="fixas"></div>
+  <button id="titulo" hidden>Mudar nome da lista</button>
+  <p id="nota" hidden>Para todos verem as mudanças, clique em "Salvar buckets.json" e envie o arquivo para o site.</p>
+  </details>
+  <details id="secUser" open><summary><h1 id="titUser">Categorias de usuários</h1></summary>
+  <p id="aviso">Ficam salvas só neste navegador. Só você vê.</p>
   <div id="cats"></div>
   <button id="nova">Nova categoria</button>
   <button id="ren">Renomear</button>
@@ -44,11 +55,13 @@ body.fixa :is(#ren,#del,#links,#add,.bk button){display:none}
   <hr>
   <textarea id="links" placeholder="Cole os links ou nomes dos buckets, um por linha"></textarea>
   <button id="add">Adicionar buckets</button>
-  <div id="bks"></div>
   <hr>
   <button id="exp">Salvar backup</button>
   <button id="imp">Restaurar backup</button>
   <input type="file" id="file" accept=".json" hidden>
+  </details>
+  <details id="secBks" open><summary><h1>Buckets desta categoria</h1></summary>
+  <div id="bks"></div></details>
 </aside>
 <main>
   <div class="bar">
@@ -91,10 +104,11 @@ try{Object.assign(cache,JSON.parse(localStorage.getItem(CHAVE+'c'))||{})}catch(e
 let sel=new Set(),ancora=null,visiveis=[],ordem='nome',dir=1;
 
 function salvar(){
-  try{localStorage.setItem(CHAVE,JSON.stringify({cats:db.cats.filter(c=>!c.fixo),atual:db.atual}))}catch(e){alert('Não consegui salvar. Use "Salvar backup".')}
+  try{localStorage.setItem(CHAVE,JSON.stringify({titulo:db.titulo,cats:db.cats.filter(c=>!c.fixo),atual:db.atual,atualNome:cat()?.nome,atualFixo:!!cat()?.fixo}))}catch(e){alert('Não consegui salvar. Use "Salvar backup".')}
   try{localStorage.setItem(CHAVE+'c',JSON.stringify(cache))}catch(e){}
 }
 const cat=()=>db.cats[db.atual];
+const bloqueado=()=>!ADMIN&&!!cat().fixo;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const tam=b=>{const u=['B','KB','MB','GB','TB'];let i=0;while(b>=1024&&i<4){b/=1024;i++}return b.toFixed(i?2:0).replace('.',',')+' '+u[i]};
 const data=t=>t?new Date(t*1000).toLocaleString('pt-BR',{dateStyle:'short',timeStyle:'short'}):'';
@@ -129,7 +143,10 @@ function todos(){
 }
 function tela(){
   document.body.classList.toggle('fixa',!!cat().fixo);
-  $('cats').innerHTML=db.cats.map((c,i)=>`<button class="cat ${i==db.atual?'on':''}" data-i="${i}">${esc(c.nome)} (${c.buckets.length})${c.fixo||ADMIN?'':' - sua'}</button>`).join('');
+  const botao=(c,i)=>`<button class="cat ${i==db.atual?'on':''}" data-i="${i}">${esc(c.nome)} (${c.buckets.length})</button>`;
+  const lista=fixo=>db.cats.map((c,i)=>!!c.fixo==fixo?botao(c,i):'').join('');
+  if(lista(true))$('fixas').innerHTML=lista(true);
+  $('cats').innerHTML=lista(false);
   $('bks').innerHTML=cat().buckets.map((b,i)=>`<div class="bk"><span>${esc(b)}<small>${erros[b]?'Falhou: '+esc(erros[b])+(cache[b]?' (mostrando lista salva)':''):cache[b]?cache[b].length+' arquivos':'ainda não lido'}</small></span><button data-r="${i}" title="Remover">×</button></div>`).join('');
   const t=todos(),ex=$('ext').value;
   const exts=[...new Set(t.map(f=>f.ext))].sort();
@@ -155,6 +172,7 @@ function linhas(){
 }
 const texto=()=>linhas().map(l=>l.join('\t')).join('\n');
 function copiar(){
+  if(bloqueado())return;
   if(!visiveis.length)return alert('Não há arquivos para copiar.');
   navigator.clipboard.writeText(texto()).then(()=>$('status').textContent='Lista copiada.').catch(()=>alert('O navegador bloqueou a cópia.'));
 }
@@ -177,6 +195,7 @@ function planilha(l,nome){
   document.head.appendChild(sc);
 }
 function exportar(tipo){
+  if(bloqueado())return;
   if(tipo=='copiar')return copiar();
   if(!visiveis.length)return alert('Não há arquivos para exportar.');
   const nome=cat().nome.replace(/[\\/:*?"<>|]/g,'-');
@@ -189,7 +208,7 @@ function exportar(tipo){
 }
 function trocar(i){db.atual=i;sel.clear();ancora=null;salvar();tela();atualizar()}
 
-$('cats').onclick=e=>{if(e.target.dataset.i)trocar(+e.target.dataset.i)};
+$('fixas').onclick=$('cats').onclick=e=>{if(e.target.dataset.i)trocar(+e.target.dataset.i)};
 $('nova').onclick=()=>{const n=prompt('Nome da categoria');if(n){db.cats.push({nome:n,buckets:[]});trocar(db.cats.length-1)}};
 $('ren').onclick=()=>{const n=prompt('Novo nome',cat().nome);if(n){cat().nome=n;salvar();tela()}};
 $('del').onclick=()=>{if(db.cats.length>1&&confirm('Excluir a categoria "'+cat().nome+'"?')){db.cats.splice(db.atual,1);trocar(0)}};
@@ -233,7 +252,7 @@ $('checar').onclick=()=>{
 };
 $('exp').onclick=()=>{
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([JSON.stringify({cats:db.cats.filter(c=>!c.fixo)},null,1)],{type:'application/json'}));
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({titulo:ADMIN?db.titulo:undefined,cats:db.cats.filter(c=>!c.fixo)},null,1)],{type:'application/json'}));
   a.download=ADMIN?'buckets.json':'meus-buckets.json';a.click();
 };
 $('imp').onclick=()=>$('file').click();
@@ -241,7 +260,7 @@ $('file').onchange=async e=>{
   try{
     const j=JSON.parse(await e.target.files[0].text());
     if(!j.cats?.length||!j.cats.every(c=>typeof c.nome=='string'&&Array.isArray(c.buckets)))throw 0;
-    db={cats:[...db.cats.filter(c=>c.fixo),...j.cats.map(c=>({nome:c.nome,buckets:c.buckets}))],atual:0};trocar(0);
+    db={titulo:ADMIN?j.titulo:undefined,cats:[...db.cats.filter(c=>c.fixo),...j.cats.map(c=>({nome:c.nome,buckets:c.buckets}))],atual:0};trocar(0);
   }catch(x){alert('Arquivo de backup inválido.')}
   e.target.value='';
 };
@@ -261,12 +280,13 @@ $('corpo').oncontextmenu=e=>{
 };
 $('menu').onclick=e=>{
   const a=e.target.dataset.a,l=marcados().map(link);
+  if(a!='baixar'&&bloqueado())return fechar();
   fechar();
   if(!a||!l.length)return;
   if(a=='links')navigator.clipboard.writeText(l.join('\r\n')).then(()=>$('status').textContent=l.length+' links copiados.').catch(()=>alert('O navegador bloqueou a cópia. Use "Salvar links em .txt".'));
   if(a=='arquivo')baixar(new Blob([l.join('\r\n')],{type:'text/plain'}),'links.txt');
   if(a=='baixar'){
-    if(l.length>10&&!confirm(`Abrir ${l.length} downloads de uma vez? Para muitos arquivos, é melhor copiar os links para um gerenciador.`))return;
+    if(l.length>10&&!confirm(`Abrir ${l.length} downloads de uma vez?`))return;
     let bloqueados=0;
     l.forEach(u=>{if(!window.open(u,'_blank'))bloqueados++});
     if(bloqueados)alert(`O navegador bloqueou ${bloqueados} downloads. Permita pop-ups para este site e tente de novo.`);
@@ -276,17 +296,46 @@ document.addEventListener('click',e=>{if(!$('menu').contains(e.target))fechar()}
 document.addEventListener('keydown',e=>{if(e.key=='Escape')fechar()});
 document.addEventListener('scroll',fechar,true);
 async function iniciar(){
-  let padrao=[];
+  let padrao=[],titulo='',falha='';
   try{
-    const j=await(await fetch('buckets.json',{cache:'no-store'})).json();
+    const r=await fetch('buckets.json',{cache:'no-store'});
+    if(!r.ok)throw Error('arquivo não encontrado (erro '+r.status+')');
+    const j=await r.json();
     padrao=j.cats.map(c=>({nome:c.nome,buckets:c.buckets}));
-  }catch(e){}
-  if(!ADMIN)db.cats=[...padrao.map(c=>({...c,fixo:true})),...db.cats];
-  else if(!salvo)db.cats=padrao;
+    titulo=j.titulo||'';
+  }catch(e){
+    falha=location.protocol=='file:'?'o navegador não lê o arquivo quando a página é aberta direto do computador':e.message;
+  }
+  if(ADMIN){
+    if(!salvo)db.cats=padrao;
+    if(!db.titulo)db.titulo=titulo;
+    $('titUser').textContent='Editando as listas do site';
+    $('aviso').hidden=true;
+    $('exp').textContent='Salvar buckets.json';
+    $('titFixas').textContent=db.titulo||'Listas do site';
+    $('titulo').hidden=$('nota').hidden=false;
+    $('titulo').onclick=()=>{
+      const n=prompt('Nome que todos vão ver',db.titulo||'Listas do site');
+      if(n){db.titulo=n;$('titFixas').textContent=n;salvar()}
+    };
+  }else{
+    db.cats=[...padrao.map(c=>({...c,fixo:true})),...db.cats];
+    if(titulo)$('titFixas').textContent=titulo;
+  }
   if(!db.cats.length)db.cats=[{nome:'Minha lista',buckets:[]}];
+  const i=db.cats.findIndex(c=>c.nome===salvo?.atualNome&&!!c.fixo===salvo?.atualFixo);
+  if(i>=0)db.atual=i;
   if(!db.cats[db.atual])db.atual=0;
-  tela();atualizar();
+  tela();
+  if(falha&&!ADMIN)$('fixas').textContent='Não consegui carregar o buckets.json: '+falha+'.';
+  atualizar();
 }
+let abertas={};
+try{abertas=JSON.parse(localStorage.getItem('listadorSecoes'))||{}}catch(e){}
+document.querySelectorAll('details').forEach(d=>{
+  if(abertas[d.id]===false)d.open=false;
+  d.ontoggle=()=>{abertas[d.id]=d.open;try{localStorage.setItem('listadorSecoes',JSON.stringify(abertas))}catch(e){}};
+});
 iniciar();
 </script>
 </body>
