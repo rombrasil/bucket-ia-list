@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Listador de buckets do Internet Archive v1.1</title>
+<title>Listador de buckets do Internet Archive v1.3</title>
 <style>
 :root{--bg:#fff;--side:#eef1f5;--ink:#18202b;--mute:#5d6876;--line:#d7dce3;--sel:#cce4ff;--ac:#1262b3;color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#1c1f24;--side:#252a31;--ink:#e6e9ee;--mute:#9aa4b1;--line:#39404a;--sel:#1f4468;--ac:#6cb2ff;color-scheme:dark}}
@@ -28,6 +28,10 @@ tr.sel td{background:var(--sel)}
 footer{padding:5px 10px;border-top:1px solid var(--line);color:var(--mute)}
 #cmp{display:none;padding:8px;border-bottom:1px solid var(--line);max-height:40vh;overflow:auto}
 @media(max-width:650px){body{flex-direction:column}aside{width:100%;max-height:40vh}main{min-height:0}}
+#menu{display:none;position:fixed;z-index:5;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 4px 14px #0005}
+#menu button{display:block;width:100%;border:0;text-align:left;padding:7px 14px}
+#menu button:hover,#menu button:focus{background:var(--sel)}
+body.fixa :is(#ren,#del,#links,#add,.bk button){display:none}
 </style>
 </head>
 <body>
@@ -70,17 +74,24 @@ footer{padding:5px 10px;border-top:1px solid var(--line);color:var(--mute)}
   <div class="wrap" id="wrap" tabindex="0"><table><thead><tr id="head"></tr></thead><tbody id="corpo"></tbody></table></div>
   <footer id="status"></footer>
 </main>
+<div id="menu">
+  <button data-a="baixar">Baixar</button>
+  <button data-a="links">Copiar links de download</button>
+  <button data-a="arquivo">Salvar links em .txt</button>
+</div>
 <script>
 const $=id=>document.getElementById(id);
-const CHAVE='listadorIA';
-let db={cats:[{nome:'PS2',buckets:[]},{nome:'Xbox',buckets:[]}],atual:0};
-try{db=JSON.parse(localStorage.getItem(CHAVE))||db}catch(e){}
+const ADMIN=new URLSearchParams(location.search).has('admin');
+const CHAVE=ADMIN?'listadorAdmin':'listadorIA';
+let db={cats:[],atual:0},salvo=null;
+try{salvo=JSON.parse(localStorage.getItem(CHAVE))}catch(e){}
+if(salvo)db=salvo;
 const cache={},erros={};
 try{Object.assign(cache,JSON.parse(localStorage.getItem(CHAVE+'c'))||{})}catch(e){}
 let sel=new Set(),ancora=null,visiveis=[],ordem='nome',dir=1;
 
 function salvar(){
-  try{localStorage.setItem(CHAVE,JSON.stringify(db))}catch(e){alert('Não consegui salvar. Use "Salvar backup".')}
+  try{localStorage.setItem(CHAVE,JSON.stringify({cats:db.cats.filter(c=>!c.fixo),atual:db.atual}))}catch(e){alert('Não consegui salvar. Use "Salvar backup".')}
   try{localStorage.setItem(CHAVE+'c',JSON.stringify(cache))}catch(e){}
 }
 const cat=()=>db.cats[db.atual];
@@ -117,7 +128,8 @@ function todos(){
   }));
 }
 function tela(){
-  $('cats').innerHTML=db.cats.map((c,i)=>`<button class="cat ${i==db.atual?'on':''}" data-i="${i}">${esc(c.nome)} (${c.buckets.length})</button>`).join('');
+  document.body.classList.toggle('fixa',!!cat().fixo);
+  $('cats').innerHTML=db.cats.map((c,i)=>`<button class="cat ${i==db.atual?'on':''}" data-i="${i}">${esc(c.nome)} (${c.buckets.length})${c.fixo||ADMIN?'':' - sua'}</button>`).join('');
   $('bks').innerHTML=cat().buckets.map((b,i)=>`<div class="bk"><span>${esc(b)}<small>${erros[b]?'Falhou: '+esc(erros[b])+(cache[b]?' (mostrando lista salva)':''):cache[b]?cache[b].length+' arquivos':'ainda não lido'}</small></span><button data-r="${i}" title="Remover">×</button></div>`).join('');
   const t=todos(),ex=$('ext').value;
   const exts=[...new Set(t.map(f=>f.ext))].sort();
@@ -221,19 +233,61 @@ $('checar').onclick=()=>{
 };
 $('exp').onclick=()=>{
   const a=document.createElement('a');
-  a.href=URL.createObjectURL(new Blob([JSON.stringify(db,null,1)],{type:'application/json'}));
-  a.download='categorias-buckets.json';a.click();
+  a.href=URL.createObjectURL(new Blob([JSON.stringify({cats:db.cats.filter(c=>!c.fixo)},null,1)],{type:'application/json'}));
+  a.download=ADMIN?'buckets.json':'meus-buckets.json';a.click();
 };
 $('imp').onclick=()=>$('file').click();
 $('file').onchange=async e=>{
   try{
     const j=JSON.parse(await e.target.files[0].text());
     if(!j.cats?.length||!j.cats.every(c=>typeof c.nome=='string'&&Array.isArray(c.buckets)))throw 0;
-    db={cats:j.cats,atual:0};trocar(0);
+    db={cats:[...db.cats.filter(c=>c.fixo),...j.cats.map(c=>({nome:c.nome,buckets:c.buckets}))],atual:0};trocar(0);
   }catch(x){alert('Arquivo de backup inválido.')}
   e.target.value='';
 };
-tela();atualizar();
+const marcados=()=>visiveis.filter(f=>sel.has(f.k));
+const link=f=>'https://archive.org/download/'+encodeURIComponent(f.b)+'/'+f.nome.split('/').map(encodeURIComponent).join('/');
+const fechar=()=>$('menu').style.display='none';
+$('corpo').oncontextmenu=e=>{
+  const tr=e.target.closest('tr[data-i]');if(!tr)return;
+  e.preventDefault();
+  const k=visiveis[+tr.dataset.i].k;
+  if(!sel.has(k)){sel=new Set([k]);ancora=k;marcar()}
+  const m=$('menu'),n=marcados().length;
+  m.firstElementChild.textContent=n>1?`Baixar ${n} arquivos`:'Baixar';
+  m.style.display='block';
+  m.style.left=Math.max(0,Math.min(e.clientX,innerWidth-m.offsetWidth-4))+'px';
+  m.style.top=Math.max(0,Math.min(e.clientY,innerHeight-m.offsetHeight-4))+'px';
+};
+$('menu').onclick=e=>{
+  const a=e.target.dataset.a,l=marcados().map(link);
+  fechar();
+  if(!a||!l.length)return;
+  if(a=='links')navigator.clipboard.writeText(l.join('\r\n')).then(()=>$('status').textContent=l.length+' links copiados.').catch(()=>alert('O navegador bloqueou a cópia. Use "Salvar links em .txt".'));
+  if(a=='arquivo')baixar(new Blob([l.join('\r\n')],{type:'text/plain'}),'links.txt');
+  if(a=='baixar'){
+    if(l.length>10&&!confirm(`Abrir ${l.length} downloads de uma vez? Para muitos arquivos, é melhor copiar os links para um gerenciador.`))return;
+    let bloqueados=0;
+    l.forEach(u=>{if(!window.open(u,'_blank'))bloqueados++});
+    if(bloqueados)alert(`O navegador bloqueou ${bloqueados} downloads. Permita pop-ups para este site e tente de novo.`);
+  }
+};
+document.addEventListener('click',e=>{if(!$('menu').contains(e.target))fechar()});
+document.addEventListener('keydown',e=>{if(e.key=='Escape')fechar()});
+document.addEventListener('scroll',fechar,true);
+async function iniciar(){
+  let padrao=[];
+  try{
+    const j=await(await fetch('buckets.json',{cache:'no-store'})).json();
+    padrao=j.cats.map(c=>({nome:c.nome,buckets:c.buckets}));
+  }catch(e){}
+  if(!ADMIN)db.cats=[...padrao.map(c=>({...c,fixo:true})),...db.cats];
+  else if(!salvo)db.cats=padrao;
+  if(!db.cats.length)db.cats=[{nome:'Minha lista',buckets:[]}];
+  if(!db.cats[db.atual])db.atual=0;
+  tela();atualizar();
+}
+iniciar();
 </script>
 </body>
 </html>
