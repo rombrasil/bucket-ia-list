@@ -41,6 +41,28 @@
    "buckets": [
     "sega_genesis_megadrive_TRAD_BR_rombrasil"
    ]
+  },
+    {
+   "nome": "PS2 FULL ROMSET",
+   "buckets": [
+    "PS2-Redump-2024-Individual-Games-Part1",
+    "PS2-Redump-2024-Individual-Games-Part2",
+    "PS2-Redump-2024-Individual-Games-Part3",
+    "PS2-Redump-2024-Individual-Games-Part4",
+    "PS2-Redump-2024-Individual-Games-Part5",
+    "PS2-Redump-2024-Individual-Games-Part6",
+    "PS2-Redump-2024-Individual-Games-Part7",
+    "PS2-Redump-2024-Individual-Games-Part8",
+    "PS2-Redump-2024-Individual-Games-Part9",
+    "PS2-Redump-2024-Individual-Games-Part10",
+    "PS2-Redump-2024-Individual-Games-Part11",
+    "PS2-Redump-2024-Individual-Games-Part12",
+    "PS2-Redump-2024-Individual-Games-Part13",
+    "PS2-Redump-2024-Individual-Games-Part14",
+    "PS2-Redump-2024-Individual-Games-Part15",
+    "PS2-Redump-2024-Individual-Games-Part16",
+    "PS2-Redump-2024-Individual-Games-Part17"
+   ]
   }
  ]
 }
