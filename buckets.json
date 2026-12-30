@@ -1,0 +1,46 @@
+{
+ "titulo": "RomsBrasil",
+ "cats": [
+  {
+   "nome": "XBOX360",
+   "buckets": [
+    "microsoft_xbox360_TRAD_BR_2026_romsbrasil_parte1",
+    "microsoft_xbox360_TRAD_BR_2026_romsbrasil_parte2",
+    "microsoft_xbox360_TRAD_BR_2026_romsbrasil_parte3",
+    "microsoft_xbox360_TRAD_BR_2026_romsbrasil_parte4",
+    "microsoft_xbox360_TRAD_BR_2026_romsbrasil_parte5"
+   ]
+  },
+  {
+   "nome": "PS2",
+   "buckets": [
+    "PS2-ZSO-11-2026-TRAD-BR-romsbrasil-PARTE1",
+    "PS2-ZSO-11-2026-TRAD-BR-romsbrasil-PARTE2"
+   ]
+  },
+  {
+   "nome": "PSP",
+   "buckets": [
+    "sony_playstation_portable_psp_cso_trad_br_romsbrasil"
+   ]
+  },
+  {
+   "nome": "PS1",
+   "buckets": [
+    "sony_playstation_psx_trad_br_romsbrasil"
+   ]
+  },
+  {
+   "nome": "Dreamcast",
+   "buckets": [
+    "sega_dreamcast_TRAD_BR_ROMSBRASIL"
+   ]
+  },
+  {
+   "nome": "Megadrive Genesis",
+   "buckets": [
+    "sega_genesis_megadrive_TRAD_BR_rombrasil"
+   ]
+  }
+ ]
+}
