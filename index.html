@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Listador de buckets do Internet Archive v1.6</title>
+<title>Listador de buckets do Internet Archive v1.7</title>
 <style>
 :root{--bg:#fff;--side:#eef1f5;--ink:#18202b;--mute:#5d6876;--line:#d7dce3;--sel:#cce4ff;--ac:#1262b3;color-scheme:light}
 @media(prefers-color-scheme:dark){:root{--bg:#1c1f24;--side:#252a31;--ink:#e6e9ee;--mute:#9aa4b1;--line:#39404a;--sel:#1f4468;--ac:#6cb2ff;color-scheme:dark}}
@@ -32,11 +32,11 @@ tr.sel td{background:var(--sel)}
 footer{padding:5px 10px;border-top:1px solid var(--line);color:var(--mute)}
 #cmp{display:none;padding:8px;border-bottom:1px solid var(--line);max-height:40vh;overflow:auto}
 @media(max-width:650px){body{flex-direction:column}aside{width:100%;max-height:40vh}main{min-height:0}}
-#menu{display:none;position:fixed;z-index:5;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 4px 14px #0005}
-#menu button{display:block;width:100%;border:0;text-align:left;padding:7px 14px}
-#menu button:hover,#menu button:focus{background:var(--sel)}
+#menu,#menuCat{display:none;position:fixed;z-index:5;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:4px;box-shadow:0 4px 14px #0005}
+#menu button,#menuCat button{display:block;width:100%;border:0;text-align:left;padding:7px 14px}
+#menu button:hover,#menu button:focus,#menuCat button:hover,#menuCat button:focus{background:var(--sel)}
 body.fixa :is(#ren,#del,#links,#add,.bk button,#exportar){display:none}
-body.fixa #menu button:not([data-a=baixar]){display:none}
+body.fixa #menu button[data-a=arquivo]{display:none}
 </style>
 </head>
 <body>
@@ -87,6 +87,7 @@ body.fixa #menu button:not([data-a=baixar]){display:none}
   <div class="wrap" id="wrap" tabindex="0"><table><thead><tr id="head"></tr></thead><tbody id="corpo"></tbody></table></div>
   <footer id="status"></footer>
 </main>
+<div id="menuCat"><button>Copiar links dos buckets</button></div>
 <div id="menu">
   <button data-a="baixar">Baixar</button>
   <button data-a="links">Copiar links de download</button>
@@ -266,7 +267,23 @@ $('file').onchange=async e=>{
 };
 const marcados=()=>visiveis.filter(f=>sel.has(f.k));
 const link=f=>'https://archive.org/download/'+encodeURIComponent(f.b)+'/'+f.nome.split('/').map(encodeURIComponent).join('/');
-const fechar=()=>$('menu').style.display='none';
+const fechar=()=>$('menu').style.display=$('menuCat').style.display='none';
+let catMenu=null;
+$('fixas').oncontextmenu=$('cats').oncontextmenu=e=>{
+  const bt=e.target.closest('[data-i]');if(!bt)return;
+  e.preventDefault();fechar();
+  catMenu=db.cats[+bt.dataset.i];
+  const m=$('menuCat');
+  m.style.display='block';
+  m.style.left=Math.max(0,Math.min(e.clientX,innerWidth-m.offsetWidth-4))+'px';
+  m.style.top=Math.max(0,Math.min(e.clientY,innerHeight-m.offsetHeight-4))+'px';
+};
+$('menuCat').onclick=()=>{
+  const l=catMenu.buckets.map(b=>'https://archive.org/details/'+encodeURIComponent(b));
+  fechar();
+  if(!l.length)return alert('Esta categoria não tem buckets.');
+  navigator.clipboard.writeText(l.join('\r\n')).then(()=>$('status').textContent=l.length+' links de buckets copiados.').catch(()=>alert('O navegador bloqueou a cópia.'));
+};
 $('corpo').oncontextmenu=e=>{
   const tr=e.target.closest('tr[data-i]');if(!tr)return;
   e.preventDefault();
@@ -280,7 +297,7 @@ $('corpo').oncontextmenu=e=>{
 };
 $('menu').onclick=e=>{
   const a=e.target.dataset.a,l=marcados().map(link);
-  if(a!='baixar'&&bloqueado())return fechar();
+  if(a=='arquivo'&&bloqueado())return fechar();
   fechar();
   if(!a||!l.length)return;
   if(a=='links')navigator.clipboard.writeText(l.join('\r\n')).then(()=>$('status').textContent=l.length+' links copiados.').catch(()=>alert('O navegador bloqueou a cópia. Use "Salvar links em .txt".'));
@@ -292,7 +309,7 @@ $('menu').onclick=e=>{
     if(bloqueados)alert(`O navegador bloqueou ${bloqueados} downloads. Permita pop-ups para este site e tente de novo.`);
   }
 };
-document.addEventListener('click',e=>{if(!$('menu').contains(e.target))fechar()});
+document.addEventListener('click',e=>{if(!$('menu').contains(e.target)&&!$('menuCat').contains(e.target))fechar()});
 document.addEventListener('keydown',e=>{if(e.key=='Escape')fechar()});
 document.addEventListener('scroll',fechar,true);
 async function iniciar(){
